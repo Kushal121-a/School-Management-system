@@ -36,9 +36,21 @@ async function api(path: string, options: RequestInit = {}) {
 }
 
 function setView(view: View) {
+  const shouldAnimate = state.view !== view;
   state.view = view;
   document.querySelectorAll<HTMLElement>("[data-section]").forEach((el) => {
-    el.style.display = el.getAttribute("data-section") === view ? "" : "none";
+    const active = el.getAttribute("data-section") === view;
+    el.style.display = active ? "" : "none";
+    if (!active) {
+      el.classList.remove("section-active");
+      return;
+    }
+    if (shouldAnimate) {
+      el.classList.remove("section-active");
+      requestAnimationFrame(() => el.classList.add("section-active"));
+    } else if (!el.classList.contains("section-active")) {
+      el.classList.add("section-active");
+    }
   });
   document.querySelectorAll<HTMLAnchorElement>("a[data-view]").forEach((a) => {
     a.classList.toggle("active", a.getAttribute("data-view") === view);
@@ -179,7 +191,7 @@ async function loadAttendanceStudents() {
         (r: any) =>
           `<tr data-sid="${r.id}"><td>${r.first_name} ${r.last_name}</td><td><select class="attendance-status"><option>present</option><option>absent</option><option>late</option></select></td><td><input class="attendance-remarks" /></td></tr>`,
       )
-      .join("")}</tbody></table><button id="save-attendance" class="btn-primary mt-1">Save attendance</button>`;
+      .join("")}</tbody></table><button id="save-attendance" class="btn btn-primary mt-1" type="button"><span class="btn-icon">✓</span><span class="btn-label">Save attendance</span></button>`;
     q<HTMLButtonElement>("#save-attendance")?.addEventListener("click", async () => {
       const date = new Date().toISOString().slice(0, 10);
       const records: any[] = [];
@@ -322,9 +334,46 @@ async function loadAnnouncements() {
   }
 }
 
+const NAV: { view: View; label: string; icon: string }[] = [
+  { view: "dashboard", label: "Dashboard", icon: "📊" },
+  { view: "students", label: "Students", icon: "🎓" },
+  { view: "classes", label: "Classes", icon: "🏫" },
+  { view: "sis", label: "SIS Extras", icon: "📋" },
+  { view: "attendance", label: "Attendance", icon: "✅" },
+  { view: "exams", label: "Exams", icon: "📝" },
+  { view: "fees", label: "Fees", icon: "💰" },
+  { view: "announcements", label: "Announcements", icon: "📢" },
+];
+
+function btnHtml(label: string, kind: "primary" | "secondary" | "ghost" = "primary", icon = "", type: "button" | "submit" = "button", id = "") {
+  const ic = icon ? `<span class="btn-icon">${icon}</span>` : "";
+  const idAttr = id ? ` id="${id}"` : "";
+  return `<button class="btn btn-${kind}" type="${type}"${idAttr}>${ic}<span class="btn-label">${label}</span></button>`;
+}
+
+function initDynamicButtons() {
+  document.addEventListener("click", (e) => {
+    const target = (e.target as HTMLElement).closest<HTMLButtonElement>("button.btn, button.btn-primary, button.btn-secondary");
+    if (!target || target.disabled || target.classList.contains("is-loading")) return;
+    const rect = target.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height);
+    const ripple = document.createElement("span");
+    ripple.className = "btn-ripple";
+    ripple.style.width = ripple.style.height = `${size}px`;
+    ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+    ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+    target.appendChild(ripple);
+    ripple.addEventListener("animationend", () => ripple.remove());
+  });
+}
+
 function render() {
   const app = q<HTMLDivElement>("#app");
   if (!app) return;
+  const navHtml = NAV.map(
+    (n) =>
+      `<a href="#" data-view="${n.view}" class="${n.view === "dashboard" ? "active" : ""}"><span class="nav-icon">${n.icon}</span>${n.label}</a>`,
+  ).join("");
   app.innerHTML = `
   <div class="layout">
     <header class="topbar">
@@ -334,67 +383,61 @@ function render() {
     <div class="body">
       <aside class="sidebar">
         <div class="sidebar-section-label">Navigation</div>
-        <nav>
-          <a href="#" data-view="dashboard" class="active">Dashboard</a>
-          <a href="#" data-view="students">Students</a>
-          <a href="#" data-view="classes">Classes</a>
-          <a href="#" data-view="sis">SIS Extras</a>
-          <a href="#" data-view="attendance">Attendance</a>
-          <a href="#" data-view="exams">Exams</a>
-          <a href="#" data-view="fees">Fees</a>
-          <a href="#" data-view="announcements">Announcements</a>
-        </nav>
+        <nav>${navHtml}</nav>
       </aside>
       <main class="content">
         <section id="login-panel">
-          <div class="content-title"><h1>Sign in</h1><p>Use admin@example.com / admin123</p></div>
+          <div class="login-card">
+            <div class="content-title"><h1>Welcome back</h1><p>Sign in with admin@example.com / admin123</p></div>
           <form id="login-form" class="simple-form mt-2">
             <label>Email<input id="login-email" type="email" value="admin@example.com" /></label>
             <label>Password<input id="login-password" type="password" value="admin123" /></label>
-            <button id="login-submit-btn" class="btn-primary" type="submit">Sign in</button>
+            ${btnHtml("Sign in", "primary", "→", "submit", "login-submit-btn")}
             <div id="login-message" class="text-muted small-text"></div>
           </form>
+          </div>
         </section>
         <section id="app-shell" style="display:none;">
           <section data-section="dashboard">
+            <div class="section-header"><h2>Dashboard</h2><p>Overview of your school at a glance</p></div>
             <div class="cards-row">
-              <div class="metric-card"><div class="metric-label">Students</div><div id="metric-students" class="metric-value">0</div></div>
-              <div class="metric-card"><div class="metric-label">Classes</div><div id="metric-classes" class="metric-value">0</div></div>
-              <div class="metric-card"><div class="metric-label">Unpaid invoices</div><div id="metric-unpaid" class="metric-value">0</div></div>
-              <div class="metric-card"><div class="metric-label">Attendance today</div><div id="metric-attendance" class="metric-value">0%</div></div>
+              <div class="metric-card metric-students"><div class="metric-card-head"><span class="metric-icon">🎓</span></div><div class="metric-label">Students</div><div id="metric-students" class="metric-value">0</div></div>
+              <div class="metric-card metric-classes"><div class="metric-card-head"><span class="metric-icon">🏫</span></div><div class="metric-label">Classes</div><div id="metric-classes" class="metric-value">0</div></div>
+              <div class="metric-card metric-unpaid"><div class="metric-card-head"><span class="metric-icon">💳</span></div><div class="metric-label">Unpaid invoices</div><div id="metric-unpaid" class="metric-value">0</div></div>
+              <div class="metric-card metric-attendance"><div class="metric-card-head"><span class="metric-icon">✅</span></div><div class="metric-label">Attendance today</div><div id="metric-attendance" class="metric-value">0%</div></div>
             </div>
             <div class="cards-row">
-              <div class="metric-card"><div class="metric-label">Exams</div><div id="metric-exams" class="metric-value">0</div></div>
-              <div class="metric-card"><div class="metric-label">Announcements</div><div id="metric-announcements" class="metric-value">0</div></div>
+              <div class="metric-card metric-exams"><div class="metric-card-head"><span class="metric-icon">📝</span></div><div class="metric-label">Exams</div><div id="metric-exams" class="metric-value">0</div></div>
+              <div class="metric-card metric-announcements"><div class="metric-card-head"><span class="metric-icon">📢</span></div><div class="metric-label">Announcements</div><div id="metric-announcements" class="metric-value">0</div></div>
             </div>
           </section>
           <section data-section="students" style="display:none;">
-            <div class="panel"><form id="student-form" class="simple-form"><label>First name<input id="student-first-name"/></label><label>Last name<input id="student-last-name"/></label><label>Admission #<input id="student-admission-no"/></label><label>Class<select id="student-class-select"><option value="">Select</option></select></label><button class="btn-primary" type="submit">Create student</button></form></div>
-            <div class="panel mt-2"><button id="students-refresh" class="btn-secondary">Refresh</button><div id="students-list" class="mt-2 text-muted small-text"></div></div>
+            <div class="panel"><form id="student-form" class="simple-form"><label>First name<input id="student-first-name"/></label><label>Last name<input id="student-last-name"/></label><label>Admission #<input id="student-admission-no"/></label><label>Class<select id="student-class-select"><option value="">Select</option></select></label>${btnHtml("Create student", "primary", "+", "submit")}</form></div>
+            <div class="panel mt-2">${btnHtml("Refresh", "secondary", "↻", "button", "students-refresh")}<div id="students-list" class="mt-2 text-muted small-text"></div></div>
           </section>
           <section data-section="classes" style="display:none;">
-            <div class="panel"><form id="class-form" class="simple-form"><label>Class name<input id="class-name"/></label><label>Teacher ID<input id="class-teacher-id" type="number"/></label><button class="btn-primary" type="submit">Create class</button></form></div>
-            <div class="panel mt-2"><button id="classes-refresh" class="btn-secondary">Refresh</button><div id="classes-list" class="mt-2 text-muted small-text"></div></div>
+            <div class="panel"><form id="class-form" class="simple-form"><label>Class name<input id="class-name"/></label><label>Teacher ID<input id="class-teacher-id" type="number"/></label>${btnHtml("Create class", "primary", "+", "submit")}</form></div>
+            <div class="panel mt-2">${btnHtml("Refresh", "secondary", "↻", "button", "classes-refresh")}<div id="classes-list" class="mt-2 text-muted small-text"></div></div>
           </section>
           <section data-section="sis" style="display:none;">
-            <div class="panel"><div class="panel-title">Guardians</div><form id="guardian-form" class="simple-form mt-1"><label>Name<input id="guardian-name"/></label><label>Phone<input id="guardian-phone"/></label><label>Relation<input id="guardian-relation"/></label><button class="btn-primary" type="submit">Save guardian</button></form><div id="guardians-list" class="mt-2"></div></div>
-            <div class="panel mt-2"><div class="panel-title">Academic Years</div><form id="academic-year-form" class="simple-form mt-1"><label>Name<input id="year-name"/></label><label>Start<input id="year-start" type="date"/></label><label>End<input id="year-end" type="date"/></label><button class="btn-secondary" type="submit">Save year</button></form><div id="academic-years-list" class="mt-2"></div></div>
-            <div class="panel mt-2"><div class="panel-title">Enrollments</div><form id="enrollment-form" class="simple-form mt-1"><label>Student<select id="enroll-student-id"><option value="">Select</option></select></label><label>Class<select id="enroll-class-id"><option value="">Select</option></select></label><label>Year<select id="enroll-year-id"><option value="">Select</option></select></label><button class="btn-secondary" type="submit">Create enrollment</button></form><div id="enrollments-list" class="mt-2"></div></div>
+            <div class="panel"><div class="panel-title">Guardians</div><form id="guardian-form" class="simple-form mt-1"><label>Name<input id="guardian-name"/></label><label>Phone<input id="guardian-phone"/></label><label>Relation<input id="guardian-relation"/></label><button class="btn btn-primary" type="submit">Save guardian</button></form><div id="guardians-list" class="mt-2"></div></div>
+            <div class="panel mt-2"><div class="panel-title">Academic Years</div><form id="academic-year-form" class="simple-form mt-1"><label>Name<input id="year-name"/></label><label>Start<input id="year-start" type="date"/></label><label>End<input id="year-end" type="date"/></label><button class="btn btn-secondary" type="submit">Save year</button></form><div id="academic-years-list" class="mt-2"></div></div>
+            <div class="panel mt-2"><div class="panel-title">Enrollments</div><form id="enrollment-form" class="simple-form mt-1"><label>Student<select id="enroll-student-id"><option value="">Select</option></select></label><label>Class<select id="enroll-class-id"><option value="">Select</option></select></label><label>Year<select id="enroll-year-id"><option value="">Select</option></select></label><button class="btn btn-secondary" type="submit">Create enrollment</button></form><div id="enrollments-list" class="mt-2"></div></div>
           </section>
           <section data-section="attendance" style="display:none;">
-            <div class="panel"><label>Class<select id="attendance-class-select"><option value="">Select</option></select></label><button id="attendance-load-class" class="btn-secondary mt-1">Load class</button><div id="attendance-class-list" class="mt-2"></div></div>
-            <div class="panel mt-2"><label>Student ID<input id="attendance-student-id" type="number"/></label><button id="attendance-load-student" class="btn-secondary mt-1">Load attendance</button><div id="attendance-student-list" class="mt-2"></div></div>
+            <div class="panel"><label>Class<select id="attendance-class-select"><option value="">Select</option></select></label><button id="attendance-load-class" class="btn btn-secondary mt-1">Load class</button><div id="attendance-class-list" class="mt-2"></div></div>
+            <div class="panel mt-2"><label>Student ID<input id="attendance-student-id" type="number"/></label><button id="attendance-load-student" class="btn btn-secondary mt-1">Load attendance</button><div id="attendance-student-list" class="mt-2"></div></div>
           </section>
           <section data-section="exams" style="display:none;">
-            <div class="panel"><form id="exam-form" class="simple-form"><label>Name<input id="exam-name"/></label><label>Term<input id="exam-term"/></label><button class="btn-primary" type="submit">Create exam</button></form><div id="exams-list" class="mt-2"></div></div>
-            <div class="panel mt-2"><form id="schedule-form" class="simple-form"><label>Exam ID<input id="schedule-exam-id" type="number"/></label><label>Class ID<input id="schedule-class-id" type="number"/></label><label>Subject<input id="schedule-subject"/></label><label>Date<input id="schedule-date" type="date"/></label><label>Max marks<input id="schedule-max-marks" type="number"/></label><button class="btn-secondary" type="submit">Add schedule</button></form><button id="load-schedules" class="btn-secondary mt-1">Load schedules</button><div id="exam-schedules-list" class="mt-2"></div></div>
-            <div class="panel mt-2"><form id="marks-form" class="simple-form"><label>Exam ID<input id="marks-exam-id" type="number"/></label><label>Schedule ID<input id="marks-schedule-id" type="number"/></label><label>Student ID<input id="marks-student-id" type="number"/></label><label>Marks<input id="marks-obtained" type="number" step="0.01"/></label><label>Grade<input id="marks-grade"/></label><button class="btn-secondary" type="submit">Save marks</button></form></div>
-            <div class="panel mt-2"><label>Report student ID<input id="report-student-id" type="number"/></label><label>Exam ID (optional)<input id="report-exam-id" type="number"/></label><button id="load-report-card" class="btn-secondary mt-1">Load report card</button><div id="report-card" class="mt-2"></div></div>
+            <div class="panel"><form id="exam-form" class="simple-form"><label>Name<input id="exam-name"/></label><label>Term<input id="exam-term"/></label><button class="btn btn-primary" type="submit">Create exam</button></form><div id="exams-list" class="mt-2"></div></div>
+            <div class="panel mt-2"><form id="schedule-form" class="simple-form"><label>Exam ID<input id="schedule-exam-id" type="number"/></label><label>Class ID<input id="schedule-class-id" type="number"/></label><label>Subject<input id="schedule-subject"/></label><label>Date<input id="schedule-date" type="date"/></label><label>Max marks<input id="schedule-max-marks" type="number"/></label><button class="btn btn-secondary" type="submit">Add schedule</button></form><button id="load-schedules" class="btn btn-secondary mt-1">Load schedules</button><div id="exam-schedules-list" class="mt-2"></div></div>
+            <div class="panel mt-2"><form id="marks-form" class="simple-form"><label>Exam ID<input id="marks-exam-id" type="number"/></label><label>Schedule ID<input id="marks-schedule-id" type="number"/></label><label>Student ID<input id="marks-student-id" type="number"/></label><label>Marks<input id="marks-obtained" type="number" step="0.01"/></label><label>Grade<input id="marks-grade"/></label><button class="btn btn-secondary" type="submit">Save marks</button></form></div>
+            <div class="panel mt-2"><label>Report student ID<input id="report-student-id" type="number"/></label><label>Exam ID (optional)<input id="report-exam-id" type="number"/></label><button id="load-report-card" class="btn btn-secondary mt-1">Load report card</button><div id="report-card" class="mt-2"></div></div>
           </section>
           <section data-section="fees" style="display:none;">
-            <div class="panel"><form id="fee-structure-form" class="simple-form"><label>Class ID<input id="fee-class-id" type="number"/></label><label>Category ID<input id="fee-category-id" type="number"/></label><label>Amount<input id="fee-amount" type="number" step="0.01"/></label><label>Frequency<input id="fee-frequency"/></label><button class="btn-primary" type="submit">Save structure</button></form><div id="fee-structures-list" class="mt-2"></div></div>
-            <div class="panel mt-2"><form id="invoice-form" class="simple-form"><label>Student ID<input id="invoice-student-id" type="number"/></label><label>Total<input id="invoice-total" type="number" step="0.01"/></label><label>Due date<input id="invoice-due-date" type="date"/></label><button class="btn-secondary" type="submit">Generate invoice</button></form><div id="invoices-list" class="mt-2"></div></div>
-            <div class="panel mt-2"><form id="payment-form" class="simple-form"><label>Invoice ID<input id="payment-invoice-id" type="number"/></label><label>Amount<input id="payment-amount" type="number" step="0.01"/></label><label>Method<input id="payment-method"/></label><label>Date<input id="payment-date" type="date"/></label><button class="btn-secondary" type="submit">Record payment</button></form><div id="payments-list" class="mt-2"></div></div>
+            <div class="panel"><form id="fee-structure-form" class="simple-form"><label>Class ID<input id="fee-class-id" type="number"/></label><label>Category ID<input id="fee-category-id" type="number"/></label><label>Amount<input id="fee-amount" type="number" step="0.01"/></label><label>Frequency<input id="fee-frequency"/></label><button class="btn btn-primary" type="submit">Save structure</button></form><div id="fee-structures-list" class="mt-2"></div></div>
+            <div class="panel mt-2"><form id="invoice-form" class="simple-form"><label>Student ID<input id="invoice-student-id" type="number"/></label><label>Total<input id="invoice-total" type="number" step="0.01"/></label><label>Due date<input id="invoice-due-date" type="date"/></label><button class="btn btn-secondary" type="submit">Generate invoice</button></form><div id="invoices-list" class="mt-2"></div></div>
+            <div class="panel mt-2"><form id="payment-form" class="simple-form"><label>Invoice ID<input id="payment-invoice-id" type="number"/></label><label>Amount<input id="payment-amount" type="number" step="0.01"/></label><label>Method<input id="payment-method"/></label><label>Date<input id="payment-date" type="date"/></label><button class="btn btn-secondary" type="submit">Record payment</button></form><div id="payments-list" class="mt-2"></div></div>
           </section>
           <section data-section="announcements" style="display:none;">
             <div class="panel" id="announcements-create-panel">
@@ -413,7 +456,7 @@ function render() {
                 <label>Target class ID<input id="announcement-target-class-id" type="number"/></label>
                 <label>Visible from<input id="announcement-visible-from" type="date"/></label>
                 <label>Visible to<input id="announcement-visible-to" type="date"/></label>
-                <button class="btn-primary" type="submit">Publish</button>
+                ${btnHtml("Publish", "primary", "📢", "submit")}
               </form>
             </div>
             <div class="panel mt-2">
@@ -422,7 +465,7 @@ function render() {
                 <label>Class filter (for class-targeted notices)
                   <input id="announcement-filter-class-id" type="number" placeholder="Optional class ID"/>
                 </label>
-                <button id="announcements-refresh" class="btn-secondary" type="button">Refresh announcements</button>
+                ${btnHtml("Refresh announcements", "secondary", "↻", "button", "announcements-refresh")}
               </div>
               <div id="announcements-list" class="mt-2"></div>
             </div>
@@ -579,5 +622,6 @@ function bindEvents() {
 }
 
 render();
+initDynamicButtons();
 bindEvents();
 setView("dashboard");
